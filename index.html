@@ -14,7 +14,7 @@ var CONFIG = {
   store: 'GharBazaar.com',
   product: 'Phillauri Teeth Whitening Foam',
   sheetUrl: 'https://script.google.com/macros/s/AKfycbxRGnUSk-9rtRyWgyIr711J4x-yOwEs1rl8hMt7p9faryBSvdEUsrWPeADgwTMHFmXE6g/exec',
-  pixelId: 'DCJG3LJC77UF5JHUVNL0',
+  pixelId: 'DCKHG6JC77U95FDGG6G0',
   packs: [
     { name: '1 Bottle (60 ml)', price: 1500, old: 0,    delivery: 200, note: '+ Rs. 200 delivery', tag: '' },
     { name: '2 Bottles',        price: 2800, old: 3000, delivery: 0,   note: 'FREE Delivery · Rs. 400 bachat', tag: 'MOST POPULAR' },
@@ -30,8 +30,7 @@ var CONFIG = {
   w.TiktokAnalyticsObject=t;var ttq=w[t]=w[t]||[];ttq.methods=["page","track","identify","instances","debug","on","off","once","ready","alias","group","enableCookie","disableCookie","holdConsent","revokeConsent","grantConsent"],ttq.setAndDefer=function(t,e){t[e]=function(){t.push([e].concat(Array.prototype.slice.call(arguments,0)))}};for(var i=0;i<ttq.methods.length;i++)ttq.setAndDefer(ttq,ttq.methods[i]);ttq.instance=function(t){for(
 var e=ttq._i[t]||[],n=0;n<ttq.methods.length;n++)ttq.setAndDefer(e,ttq.methods[n]);return e},ttq.load=function(e,n){var r="https://analytics.tiktok.com/i18n/pixel/events.js",o=n&&n.partner;ttq._i=ttq._i||{},ttq._i[e]=[],ttq._i[e]._u=r,ttq._t=ttq._t||{},ttq._t[e]=+new Date,ttq._o=ttq._o||{},ttq._o[e]=n||{};n=document.createElement("script")
 ;n.type="text/javascript",n.async=!0,n.src=r+"?sdkid="+e+"&lib="+t;e=document.getElementsByTagName("script")[0];e.parentNode.insertBefore(n,e)};
-  ttq.load(CONFIG.pixelId);
-  ttq.page();
+  if (!(ttq._i && ttq._i[CONFIG.pixelId])) { ttq.load(CONFIG.pixelId); ttq.page(); }   // do baar load na ho
 }(window, document, 'ttq');
 </script>
 <!-- TikTok Pixel Code End -->
@@ -281,6 +280,38 @@ details summary{cursor:pointer;list-style:none}details summary::-webkit-details-
   </main>
 </div>
 <script>
+// ================= TikTok Purchase (ek order = ek event) =================
+function gbSha256(s) {
+  return crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)).then(function (b) {
+    return Array.prototype.map.call(new Uint8Array(b), function (x) { return ('0' + x.toString(16)).slice(-2); }).join('');
+  });
+}
+function gbE164(p) {
+  p = String(p || '').replace(/[^0-9]/g, '');
+  if (p.indexOf('92') === 0) return '+' + p;
+  if (p.charAt(0) === '0') return '+92' + p.slice(1);
+  return '+92' + p;
+}
+function gbPurchase(o, contentId, productName) {
+  var key = 'tt_purchase_' + o.id;
+  try { if (localStorage.getItem(key) === '1') return false; localStorage.setItem(key, '1'); } catch (e) {}
+  if (window['gb_fired_' + o.id]) return false;
+  window['gb_fired_' + o.id] = true;
+  var qty = (o.packIndex || 0) + 1;
+  var fire = function () {
+    window.ttq.track('Purchase', {
+      contents: [{ content_id: contentId, content_type: 'product', content_name: productName + ' - ' + o.pack, quantity: qty, price: Math.round(o.value / qty) }],
+      content_ids: [contentId], content_type: 'product', description: productName + ' - ' + o.pack,
+      quantity: qty, value: o.value, currency: 'PKR'
+    }, { event_id: o.id });
+  };
+  if (o.phone && window.crypto && crypto.subtle) {
+    gbSha256(gbE164(o.phone)).then(function (h) { window.ttq.identify({ phone_number: h, external_id: o.id }); fire(); }).catch(fire);
+  } else { fire(); }
+  return true;
+}
+</script>
+<script>
 (function () {
   var C = CONFIG, pack = C.defaultPack;
   var f = function (n) { return 'Rs. ' + Number(n).toLocaleString('en-IN'); };
@@ -367,7 +398,7 @@ details summary{cursor:pointer;list-style:none}details summary::-webkit-details-
     btn.disabled = true; var old = btn.innerHTML; btn.textContent = 'Order bheja ja raha hai...';
     fetch(C.sheetUrl, { method: 'POST', mode: 'no-cors', body: new URLSearchParams(fd), keepalive: true })
       .then(function () {
-        try { sessionStorage.setItem('gb_tf_order', JSON.stringify({ id: orderId, pack: p.name, packIndex: idx, value: total, name: String(fd.get('name')).trim() })); } catch (x) {}
+        try { sessionStorage.setItem('gb_tf_order', JSON.stringify({ id: orderId, pack: p.name, packIndex: idx, value: total, name: String(fd.get('name')).trim(), phone: phone })); } catch (x) {}
         form.reset(); btn.disabled = false; btn.innerHTML = old; render();
         showThanks(true);
       })
@@ -386,15 +417,8 @@ details summary{cursor:pointer;list-style:none}details summary::-webkit-details-
     document.getElementById('tyPack').textContent = o.pack; document.getElementById('tyId').textContent = o.id;
     document.getElementById('tyEta').textContent = etaTxt; document.getElementById('tyTotal').textContent = f(o.value);
     document.getElementById('tySummary').hidden = false;
-    // Ek order = ek Purchase event
-    var key = 'gb_tf_tracked_' + o.id, done = false;
-    try { done = localStorage.getItem(key) === '1'; } catch (x) {}
-    if (!fromOrder || done || !window.ttq) return;
-    window.ttq.track('Purchase', {
-      contents: [{ content_id: 'teeth-foam-' + (o.packIndex + 1), content_type: 'product', content_name: C.product + ' - ' + o.pack, quantity: 1, price: o.value }],
-      value: o.value, currency: 'PKR'
-    }, { event_id: o.id });
-    try { localStorage.setItem(key, '1'); } catch (x) {}
+    // Ek order = ek Purchase event (refresh / back-forward / do click par dobara nahi)
+    if (fromOrder) gbPurchase(o, 'teeth-foam-' + (o.packIndex + 1), C.product);
   }
   function showSite() { document.getElementById('tyView').hidden = true; document.getElementById('siteView').hidden = false; document.title = 'Phillauri Teeth Whitening Foam – ' + C.store; }
   $$('[data-home]').forEach(function (a) { a.addEventListener('click', function (e) { e.preventDefault(); showSite(); try { history.pushState({}, '', home()); } catch (x) {} window.scrollTo(0, 0); }); });
